@@ -1,0 +1,19 @@
+[project]
+name = "questdb-markout-demo"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "questdb>=5.0",
+    "pandas>=2.0",
+    "polars>=1.0",
+    # <25: pyarrow 25.0.0's bundled mimalloc crashes when first used on a
+    # short-lived thread (apache/arrow#50471); lift when a fixed release ships.
+    "pyarrow>=15.0,<25",
+    "streamlit>=1.40",
+    "websocket-client>=1.6",
+]
+
+# The 5.0 client is not on PyPI yet; build it from the vendored submodule.
+# Delete this section once the client is published.
+[tool.uv.sources]
+questdb = { path = "vendor/py-questdb-client" }

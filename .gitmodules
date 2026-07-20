@@ -1,0 +1,5 @@
+[submodule "vendor/py-questdb-client"]
+	path = vendor/py-questdb-client
+	url = https://github.com/questdb/py-questdb-client.git
+	branch = jh_experiment_new_ilp
+	shallow = true
