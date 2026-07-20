@@ -1,0 +1,55 @@
+{
+  "characters": {
+    "maker": {
+      "row": 0,
+      "frames": 4
+    },
+    "momentum": {
+      "row": 1,
+      "frames": 4
+    },
+    "contrarian": {
+      "row": 2,
+      "frames": 4
+    },
+    "random": {
+      "row": 3,
+      "frames": 4
+    },
+    "player": {
+      "row": 4,
+      "frames": 4
+    }
+  },
+  "props": {
+    "coin": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "rocket": 4,
+    "skull": 5,
+    "candle": [
+      6,
+      7
+    ],
+    "fish": [
+      8,
+      9,
+      10,
+      11
+    ],
+    "plate": 12,
+    "shark": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "crack": 17,
+    "bubble": 18,
+    "projectile": 19,
+    "chips": 20
+  }
+}

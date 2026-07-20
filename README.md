@@ -1,7 +1,8 @@
 # QuestDB markout demo
 
 Post-trade markout analysis on live crypto market data, built on the QuestDB
-Python client (5.0 pooled API). Two small programs mimic a deployment with
+Python client (5.0 pooled API). The demo includes an arcade game and two
+analytics/ingestion programs that mimic a deployment with
 segregated ingestion and query paths, following the
 [markout cookbook recipe](https://questdb.com/docs/cookbook/sql/finance/markout/).
 
@@ -14,15 +15,22 @@ Actors:
 - **Four strategy bots** (also `ingest.py`): momentum, contrarian, random
   takers and a passive maker, each a thread with its own sender lease,
   writing simulated executions to `fills`.
-- **Markout explorer** (`dashboard.py`): a Streamlit app in its own process
-  with its own pool. `HORIZON JOIN` measures how the mid-price moves around
-  every fill: an interactive markout curve (adjustable horizon window, step,
-  and grouping, with the generated SQL shown under each chart), a strategy
-  leaderboard with PnL, click-a-fill drill-down to the quote path around an
-  execution, plus tape context (price/VWAP, volume, order flow, volatility,
-  trade tables). A Parquet download exports the selected slice via
+- **Research Desk** (`dashboard.py`): a Streamlit app in its own process
+  with its own pool. The game deep-links its player, symbol, and shift start;
+  the desk shows the matching 30-second score, pending fills, and a signed
+  per-fill markout path with the same informed/spread/rekt bands. A broader
+  `HORIZON JOIN` explorer, 30-second strategy leaderboard, and tape context
+  (price/VWAP, volume, order flow, volatility, trade tables) sit below it.
+  A Parquet download exports the selected slice via
   `to_polars()`, so all three DataFrame paths are exercised: pandas in,
   pandas out, polars out.
+- **Beat the Market Makers** (`game/`): a 90-second Phaser arcade game on the
+  same live tape. Place $10,000 taker fills, watch the running 30-second
+  markout resolve, and compete with the resident bots. Its jumbotron toggles
+  between the live market candles and the selected fill's signed markout curve
+  from -15 seconds through the +30-second settlement. The game and Research
+  Desk share the same 1-second `HORIZON JOIN` query. FastAPI supplies the trade
+  and curve endpoints and fans live QuestDB data out over WebSockets.
 
 ## Run with Docker (one command)
 
@@ -32,8 +40,9 @@ cd questdb_markout_demo
 docker compose up --build
 ```
 
-Dashboard on <http://localhost:8501>, QuestDB web console on
-<http://localhost:9000> (override with `DASHBOARD_PORT` / `QDB_HTTP_PORT`).
+Game on <http://localhost:8000>, dashboard on <http://localhost:8501>, and
+QuestDB web console on <http://localhost:9000> (override with `GAME_PORT`,
+`DASHBOARD_PORT`, or `QDB_HTTP_PORT`).
 The first build compiles the vendored client and takes a few minutes.
 
 ## Run locally
@@ -51,6 +60,9 @@ uv run ingest.py
 
 # read path, in another terminal
 uv run streamlit run dashboard.py
+
+# arcade frontend, in another terminal
+uv run uvicorn game.main:app --port 8000
 ```
 
 Point either process elsewhere with `QDB_CONF`, e.g.

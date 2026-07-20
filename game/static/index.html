@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0d1021">
+  <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+  <title>Beat the Market Makers</title>
+  <style>
+    @font-face {
+      font-family: "PressStart";
+      src: url("/static/assets/PressStart2P-Regular.ttf") format("truetype");
+      font-display: block;
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #080914; }
+    body { display: grid; place-items: center; }
+    #game-wrap { position: relative; width: 100vw; height: 100vh; }
+    #game { width: 100%; height: 100%; }
+    /* Phaser keeps sprite textures pixel-sharp. Let the browser smoothly
+       composite the high-resolution canvas when the viewport scale is not an
+       integer, otherwise tiny glyphs lose alternating rows and columns. */
+    canvas { display: block; image-rendering: auto; }
+    #handle-input {
+      display: none;
+      width: 290px;
+      height: 42px;
+      padding: 8px 10px;
+      border: 4px solid #24d6df;
+      outline: 2px solid #f43f9e;
+      border-radius: 0;
+      background: #0d1021;
+      color: #f4f1de;
+      caret-color: #ffd166;
+      box-shadow: 6px 6px 0 #080914;
+      font: 16px/1 "PressStart", monospace;
+      text-align: center;
+      text-transform: none;
+      transform-origin: top left;
+    }
+    #handle-input:focus { border-color: #ffd166; }
+  </style>
+</head>
+<body>
+  <main id="game-wrap" aria-label="Beat the Market Makers arcade game">
+    <div id="game"></div>
+    <input id="handle-input" aria-label="Trader handle" maxlength="12" autocomplete="off" spellcheck="false">
+  </main>
+  <script src="/static/phaser.min.js"></script>
+  <script src="/static/game.js"></script>
+</body>
+</html>

@@ -12,7 +12,9 @@ COPY pyproject.toml uv.lock ./
 COPY vendor ./vendor
 RUN uv sync --frozen
 
-COPY ingest.py dashboard.py ./
+COPY ingest.py dashboard.py markout_sql.py ./
+COPY game ./game
+RUN uv run python game/make_sprites.py
 # The image's build-time environment is final; never re-resolve at startup.
 ENV UV_NO_SYNC=1
 ENV QDB_CONF="ws::addr=questdb:9000;"
