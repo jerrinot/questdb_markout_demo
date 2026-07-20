@@ -24,7 +24,19 @@ Actors:
   `to_polars()`, so all three DataFrame paths are exercised: pandas in,
   pandas out, polars out.
 
-## Run
+## Run with Docker (one command)
+
+```bash
+git clone --recurse-submodules --shallow-submodules <this-repo>
+cd questdb_markout_demo
+docker compose up --build
+```
+
+Dashboard on <http://localhost:8501>, QuestDB web console on
+<http://localhost:9000> (override with `DASHBOARD_PORT` / `QDB_HTTP_PORT`).
+The first build compiles the vendored client and takes a few minutes.
+
+## Run locally
 
 Needs [uv](https://docs.astral.sh/uv/), a Rust toolchain (the unreleased 5.0
 client builds from the vendored submodule), and a QuestDB with QWP support

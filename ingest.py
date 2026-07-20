@@ -25,8 +25,7 @@ import questdb
 from questdb import QuestDBError, TimestampNanos
 from websocket import create_connection
 
-# The feed thread and the four bots hold sender leases concurrently.
-CONF = os.environ.get("QDB_CONF", "ws::addr=localhost:9000;sender_pool_max=8;")
+CONF = os.environ.get("QDB_CONF", "ws::addr=localhost:9000;")
 PRODUCTS = ["BTC-USD", "ETH-USD", "SOL-USD"]
 FEED = "wss://ws-feed.exchange.coinbase.com"
 REST = "https://api.exchange.coinbase.com/products/{}/trades?limit=1000"
@@ -176,6 +175,9 @@ def stream(db: questdb.QuestDB, total: int) -> None:
 def main() -> None:
     db = questdb.connect(
         CONF,
+        # The feed thread and the four bots hold sender leases concurrently,
+        # whatever conf string QDB_CONF supplies.
+        sender_pool_max=8,
         connection_listener=lambda e: print(
             f"\n[conn] {e.kind} {e.host}:{e.port} {e.cause_msg or ''}"
         ),

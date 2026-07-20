@@ -1,0 +1,32 @@
+services:
+  questdb:
+    image: questdb/questdb:nightly
+    ports:
+      - "${QDB_HTTP_PORT:-9000}:9000"
+    volumes:
+      - qdb-data:/var/lib/questdb
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9003"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  ingest:
+    build: .
+    command: uv run ingest.py
+    depends_on:
+      questdb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    command: uv run streamlit run dashboard.py --server.headless true --server.address 0.0.0.0
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    depends_on:
+      questdb:
+        condition: service_healthy
+
+volumes:
+  qdb-data:
