@@ -1745,7 +1745,24 @@
     scene: [Attract, Arena, Tutorial]
   };
 
-  document.fonts.ready.then(function () {
+  var fontReady = Promise.resolve();
+  if (document.fonts && document.fonts.load) {
+    // The only DOM user of PressStart is hidden until the attract screen asks
+    // for a handle. On an uncached Firefox load, document.fonts.ready can
+    // therefore resolve without fetching this face; Phaser then rasterizes its
+    // text with monospace before the font arrives. Request the exact face and
+    // representative game glyphs before any canvas text is constructed.
+    fontReady = document.fonts.load(
+      '16px "' + FONT + '"',
+      '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz@#$+-:./'
+    ).then(function (faces) {
+      if (!faces.length) throw new Error(FONT + ' font face was not loaded');
+      return document.fonts.ready;
+    });
+  }
+  fontReady.catch(function (error) {
+    console.warn('Game font failed to load; using the browser fallback.', error);
+  }).then(function () {
     window.marketMakersGame = new Phaser.Game(config);
   });
 }());
