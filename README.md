@@ -37,7 +37,73 @@ Actors:
   `HORIZON JOIN` query. FastAPI supplies the trade and curve endpoints and fans
   live QuestDB data out over WebSockets.
 
-## Run with Docker (one command)
+## Run the all-in-one image
+
+The [published image](https://hub.docker.com/r/jerrinot/questdb-markout-demo)
+supports both Intel/AMD (`linux/amd64`) and Apple Silicon/ARM
+(`linux/arm64`). Docker selects the right image automatically:
+
+```bash
+docker run --rm --name questdb-markout-demo \
+  -p 8000:8000 \
+  -p 8501:8501 \
+  -p 9000:9000 \
+  -v questdb-markout-data:/var/lib/questdb \
+  jerrinot/questdb-markout-demo:latest
+```
+
+This starts QuestDB nightly, the Coinbase feed and strategy bots, the Research
+Desk, and the game in one container.
+Open the game at <http://localhost:8000>, the Research Desk at
+<http://localhost:8501>, and the QuestDB web console at
+<http://localhost:9000>. Stop the stack with Ctrl-C. The named volume keeps
+QuestDB data between runs; omit `-v` for an ephemeral demo.
+
+To expose QuestDB's PostgreSQL and ILP/TCP ports too, add `-p 8812:8812` and
+`-p 9009:9009`. If the game or dashboard ports are remapped, pass their public
+URLs so the links between the apps remain correct, for example:
+
+```bash
+-p 18000:8000 -p 18501:8501 \
+-e GAME_URL=http://localhost:18000 \
+-e RESEARCH_DESK_URL=http://localhost:18501
+```
+
+The image has a health check for QuestDB and both web apps. Its entrypoint
+supervises all four processes, forwards shutdown signals, and stops the
+container if any service exits. The first build compiles the vendored client
+and takes a few minutes.
+
+### Build locally
+
+`--pull` refreshes the `questdb/questdb:nightly` base before the build:
+
+```bash
+git clone --recurse-submodules --shallow-submodules <this-repo>
+cd questdb_markout_demo
+docker build --pull -f Dockerfile.all-in-one -t questdb-markout-demo:nightly .
+```
+
+Use `questdb-markout-demo:nightly` in place of the Docker Hub image name in
+the `docker run` command above.
+
+### Publish to Docker Hub
+
+The publishing script builds both supported architectures, pushes every tag
+in a single OCI image index, and verifies that both manifests are available:
+
+```bash
+./scripts/publish-image.sh latest nightly
+```
+
+It publishes to `jerrinot/questdb-markout-demo` by default. Run
+`./scripts/publish-image.sh --help` for repository, platform, base-image, and
+Buildx-builder overrides. Publishing requires a Docker Hub login with push
+access and a Buildx builder that supports both target architectures. The first
+emulated ARM build can take substantially longer; later builds reuse BuildKit's
+cache.
+
+## Run with Docker Compose
 
 ```bash
 git clone --recurse-submodules --shallow-submodules <this-repo>
@@ -54,7 +120,8 @@ git submodule update --init --recursive
 Game on <http://localhost:8000>, dashboard on <http://localhost:8501>, and
 QuestDB web console on <http://localhost:9000> (override with `GAME_PORT`,
 `DASHBOARD_PORT`, or `QDB_HTTP_PORT`).
-The first build compiles the vendored client and takes a few minutes.
+Compose keeps the four processes in separate containers and is the more
+convenient workflow while developing the demo.
 
 ## Run locally
 

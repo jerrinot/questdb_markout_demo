@@ -2,3 +2,6 @@
 .venv
 __pycache__
 *.pyc
+**/target
+vendor/py-questdb-client/build
+vendor/py-questdb-client/c-questdb-client/questdb

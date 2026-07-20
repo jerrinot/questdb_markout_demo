@@ -1,0 +1,58 @@
+# A self-contained demo image: QuestDB nightly plus the feed, bots, Research
+# Desk, and arcade game. The regular Dockerfile remains the lightweight image
+# used by compose for its three Python services.
+ARG QUESTDB_IMAGE=questdb/questdb:nightly
+
+FROM ${QUESTDB_IMAGE} AS python-builder
+
+USER root
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+RUN microdnf install -y curl gcc gcc-c++ make findutils \
+    && microdnf clean all
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+
+ENV PATH="/root/.cargo/bin:/usr/local/bin:/usr/bin" \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python \
+    UV_PROJECT_ENVIRONMENT=/opt/markout-venv
+
+RUN uv python install 3.13
+
+WORKDIR /opt/markout-build
+COPY pyproject.toml uv.lock ./
+COPY vendor ./vendor
+RUN uv sync --frozen --python 3.13
+
+COPY ingest.py dashboard.py markout_sql.py ./
+COPY game ./game
+RUN /opt/markout-venv/bin/python game/make_sprites.py \
+    && mkdir -p /opt/markout-runtime/game \
+    && cp ingest.py dashboard.py markout_sql.py /opt/markout-runtime/ \
+    && cp game/__init__.py game/main.py /opt/markout-runtime/game/ \
+    && cp -a game/static /opt/markout-runtime/game/static
+
+FROM ${QUESTDB_IMAGE}
+
+USER root
+COPY --from=python-builder /opt/uv-python /opt/uv-python
+COPY --from=python-builder /opt/markout-venv /opt/markout-venv
+COPY --from=python-builder /opt/markout-runtime /opt/markout-demo
+COPY --chmod=755 docker/all-in-one-entrypoint.sh /usr/local/bin/markout-entrypoint
+COPY --chmod=755 docker/all-in-one-healthcheck.sh /usr/local/bin/markout-healthcheck
+RUN chmod -R a+rX /opt/markout-demo
+
+ENV PATH="/opt/markout-venv/bin:/usr/local/bin:/usr/bin" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    QDB_CONF="ws::addr=127.0.0.1:9000;" \
+    GAME_URL="http://localhost:8000" \
+    RESEARCH_DESK_URL="http://localhost:8501" \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+
+WORKDIR /opt/markout-demo
+EXPOSE 8000 8501 8812 9000 9009
+VOLUME ["/var/lib/questdb"]
+STOPSIGNAL SIGTERM
+HEALTHCHECK --start-period=90s --interval=10s --timeout=3s --retries=3 \
+    CMD ["/usr/local/bin/markout-healthcheck"]
+ENTRYPOINT ["/usr/local/bin/markout-entrypoint"]
