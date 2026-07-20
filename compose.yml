@@ -6,7 +6,7 @@ services:
     volumes:
       - qdb-data:/var/lib/questdb
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:9003"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9003"]
       interval: 2s
       timeout: 2s
       retries: 30

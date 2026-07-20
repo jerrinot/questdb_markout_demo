@@ -40,6 +40,12 @@ cd questdb_markout_demo
 docker compose up --build
 ```
 
+For an existing checkout whose submodules are missing, initialize them first:
+
+```bash
+git submodule update --init --recursive
+```
+
 Game on <http://localhost:8000>, dashboard on <http://localhost:8501>, and
 QuestDB web console on <http://localhost:9000> (override with `GAME_PORT`,
 `DASHBOARD_PORT`, or `QDB_HTTP_PORT`).
