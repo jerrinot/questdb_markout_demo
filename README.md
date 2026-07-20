@@ -26,11 +26,16 @@ Actors:
   pandas out, polars out.
 - **Beat the Market Makers** (`game/`): a 90-second Phaser arcade game on the
   same live tape. Place $10,000 taker fills, watch the running 30-second
-  markout resolve, and compete with the resident bots. Its jumbotron toggles
-  between the live market candles and the selected fill's signed markout curve
-  from -15 seconds through the +30-second settlement. The game and Research
-  Desk share the same 1-second `HORIZON JOIN` query. FastAPI supplies the trade
-  and curve endpoints and fans live QuestDB data out over WebSockets.
+  markout resolve, and compete with four explained bot strategies. A live rival
+  board ranks you and the bots by average +30-second markout over the same
+  symbol and shift window. Each bot has generated four-frame arcade reactions that
+  celebrate its own P&L, sulk on losses, and taunt or panic as its standing
+  versus you moves.
+  The jumbotron toggles between live market candles
+  and the selected fill's signed markout curve from -15 seconds through the
+  +30-second settlement. The game and Research Desk share the same 1-second
+  `HORIZON JOIN` query. FastAPI supplies the trade and curve endpoints and fans
+  live QuestDB data out over WebSockets.
 
 ## Run with Docker (one command)
 

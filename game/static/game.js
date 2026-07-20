@@ -5,7 +5,7 @@
   var H = 540;
   var FONT = 'PressStart';
   var STORE = 'beat-market-makers-v1';
-  var TUTORIAL_STORE = 'beat-market-makers-tutorial-v1';
+  var TUTORIAL_STORE = 'beat-market-makers-tutorial-v2';
   var DEFAULT_COOLDOWN_MS = 5000;
   var SHIFT_DURATION_MS = 90000;
   var COLORS = {
@@ -32,6 +32,65 @@
       'Suspiciously good. The compliance bear is watching.',
       'Did you just out-trade an octopus?'
     ]
+  };
+  var BOT_INFO = {
+    maker: {
+      title: 'MAKER // PASSIVE HOUSE', color: '#ffd166',
+      line1: 'BUYS BID / SELLS ASK', line2: 'STARTS WITH SPREAD EDGE'
+    },
+    momentum: {
+      title: 'MOMENTUM // CHASER', color: '#62e6a7',
+      line1: 'BUYS AFTER UPTICKS', line2: 'SELLS AFTER DOWNTICKS'
+    },
+    contrarian: {
+      title: 'CONTRARIAN // FADER', color: '#f4f1de',
+      line1: 'SELLS AFTER UPTICKS', line2: 'BUYS AFTER DOWNTICKS'
+    },
+    random: {
+      title: 'RANDOM // COIN FLIP', color: '#f43f9e',
+      line1: 'RANDOM BUY OR SELL', line2: 'CROSSES / PAYS SPREAD'
+    }
+  };
+  var BOT_EMOTION_ROWS = {
+    maker: { happy: 5, sad: 6, taunt: 7, worried: 8 },
+    momentum: { happy: 9, sad: 10, taunt: 11, worried: 12 },
+    contrarian: { happy: 13, sad: 14, taunt: 15, worried: 16 },
+    random: { happy: 17, sad: 18, taunt: 19, worried: 20 }
+  };
+  // Classic arcade reactions are short one-shots, with hand-authored holds on
+  // anticipation, impact, and settle frames. Repeating a four-pose strip at a
+  // uniform rate makes the actor snap back to its first pose like a slideshow.
+  var BOT_EMOTION_TIMING = {
+    happy: { frames: [0, 0, 1, 2, 2, 2, 3, 3], frameRate: 12 },
+    sad: { frames: [0, 1, 1, 2, 2, 2, 2, 3, 3], frameRate: 9 },
+    taunt: { frames: [0, 0, 1, 1, 2, 2, 2, 2, 3, 3], frameRate: 12 },
+    worried: { frames: [0, 1, 1, 2, 2, 2, 3, 3, 3], frameRate: 14 }
+  };
+  var BOT_REACTIONS = {
+    maker: {
+      profit: ['house edge, house party.', 'spread rent just cleared.'],
+      loss: ['inventory has feelings now.', 'that quote was expensive.'],
+      playerDown: ['thanks for the liquidity.', 'your donation cleared.'],
+      playerUp: ['who leaked you the alpha?', 'that was not in the model.']
+    },
+    momentum: {
+      profit: ['green candle. green chili.', 'trend says I am a genius.'],
+      loss: ['the trend betrayed me!', 'false breakout. rude.'],
+      playerDown: ['try keeping up, snack.', 'you chased the wrong dog.'],
+      playerUp: ['wait, you read candles?', 'stop front-running my vibe.']
+    },
+    contrarian: {
+      profit: ['consensus disappoints again.', 'faded it. naturally.'],
+      loss: ['I faded the wrong crowd.', 'coffee, meet drawdown.'],
+      playerDown: ['I sold your confidence.', 'popular trade. tragic ending.'],
+      playerUp: ['statistical anomaly.', 'I need stronger coffee.']
+    },
+    random: {
+      profit: ['skill. definitely skill.', 'the coin has alpha.'],
+      loss: ['the coin is under review.', 'variance has eight arms.'],
+      playerDown: ['even blindfolded. wow.', 'my keyboard called that.'],
+      playerUp: ['the coin objects!', 'panic is a strategy too.']
+    }
   };
 
   function freshState() {
@@ -112,7 +171,7 @@
 
   function loadShared(scene) {
     scene.load.image('floor', '/static/assets/background.png');
-    scene.load.spritesheet('characters', '/static/assets/characters.png', { frameWidth: 48, frameHeight: 48 });
+    scene.load.spritesheet('characters', '/static/assets/characters.png?v=arcade-oneshots-1', { frameWidth: 48, frameHeight: 48 });
     scene.load.spritesheet('props', '/static/assets/props.png', { frameWidth: 32, frameHeight: 32 });
     scene.load.image('scanlines', '/static/assets/scanlines.png');
     ['click', 'trade', 'win', 'spread', 'rekt'].forEach(function (name) {
@@ -129,6 +188,23 @@
           frameRate: 3 + (row % 2), repeat: -1
         });
       }
+    });
+    Object.keys(BOT_EMOTION_ROWS).forEach(function (name) {
+      Object.keys(BOT_EMOTION_ROWS[name]).forEach(function (emotion) {
+        var key = 'emotion-' + name + '-' + emotion;
+        var row = BOT_EMOTION_ROWS[name][emotion];
+        var timing = BOT_EMOTION_TIMING[emotion];
+        if (!scene.anims.exists(key)) {
+          scene.anims.create({
+            key: key,
+            frames: timing.frames.map(function (offset) {
+              return { key: 'characters', frame: row * 4 + offset };
+            }),
+            frameRate: timing.frameRate,
+            repeat: 0
+          });
+        }
+      });
     });
     if (!scene.anims.exists('coin-spin')) {
       scene.anims.create({ key: 'coin-spin', frames: scene.anims.generateFrameNumbers('props', { start: 0, end: 3 }), frameRate: 10, repeat: -1 });
@@ -197,12 +273,12 @@
 
     step(direction) {
       if (direction < 0 && this.page === 0) return;
-      if (direction > 0 && this.page === 2) {
+      if (direction > 0 && this.page === 3) {
         this.click();
         this.close();
         return;
       }
-      this.page = Phaser.Math.Clamp(this.page + direction, 0, 2);
+      this.page = Phaser.Math.Clamp(this.page + direction, 0, 3);
       this.click();
       this.renderPage();
     }
@@ -211,10 +287,11 @@
       this.pageLayer.removeAll(true);
       if (this.page === 0) this.drawLoop();
       else if (this.page === 1) this.drawChartGuide();
-      else this.drawScoring();
-      this.counter.setText('0' + (this.page + 1) + ' / 03');
+      else if (this.page === 2) this.drawScoring();
+      else this.drawRivals();
+      this.counter.setText('0' + (this.page + 1) + ' / 04');
       this.backButton.setEnabled(this.page > 0);
-      this.nextButton.label.setText(this.page === 2 ? 'GOT IT' : 'NEXT >');
+      this.nextButton.label.setText(this.page === 3 ? 'GOT IT' : 'NEXT >');
     }
 
     drawLoop() {
@@ -294,8 +371,35 @@
       this.pageText(480, 359, '+3.40 BP MEANS +$3.40  //  -4.20 BP MEANS -$4.20', 8, '#f4f1de');
       this.pageText(480, 397, 'BET GAUGE: WHITE MARKER = LIVE BP // CYAN STRIP = TIME', 8, '#f4f1de');
       this.pageText(480, 430,
-        'Leaderboard = average 30-second BP after 5 trades.\nThe maker is the house. Random clicking pays its spread.',
+        'SHIFT RIVALS = AVERAGE 30-SECOND BP ON YOUR TAPE.\nNEXT: MEET THE BOTS AND READ THEIR PLAYBOOKS.',
         8, '#24d6df');
+    }
+
+    drawRivals() {
+      this.pageText(480, 116, '4 // KNOW YOUR RIVALS', 13, '#24d6df');
+      this.pageText(480, 143,
+        'All four bots trade throughout your shift. Their +30s markout\nis ranked against yours on the same symbol and time window.',
+        8, '#f4f1de');
+      var cards = [
+        ['maker', 270, 211], ['momentum', 690, 211],
+        ['contrarian', 270, 342], ['random', 690, 342]
+      ];
+      cards.forEach((card, row) => {
+        var name = card[0];
+        var info = BOT_INFO[name];
+        var color = parseInt(info.color.slice(1), 16);
+        this.pageBox(card[1], card[2], 370, 108, color, 0.7);
+        var sprite = this.addPage(this.add.sprite(card[1] - 140, card[2], 'characters', row * 4)
+          .setScale(1.35).play('idle-' + name));
+        sprite.setDepth(2);
+        this.pageText(card[1] + 25, card[2] - 31, info.title, 9, info.color);
+        this.pageText(card[1] + 25, card[2] - 4, info.line1, 8, '#f4f1de');
+        this.pageText(card[1] + 25, card[2] + 22, info.line2, 8, '#8996b8');
+      });
+      this.pageText(480, 416,
+        'BOARD: # = RANK  //  AVG BP = EXECUTION QUALITY  //  N = SETTLED FILLS',
+        8, '#ffd166');
+      this.pageText(480, 440, 'YOUR ROW APPEARS AFTER YOUR FIRST FILL REACHES +30S', 8, '#24d6df');
     }
 
     close() {
@@ -460,7 +564,12 @@
       this.sessionStarted = this.state.sessionStarted || Date.now();
       this.lastQuote = null;
       this.quoteHistory = [];
-      this.leaderObjects = new Map();
+      this.rivals = [];
+      this.rivalSnapshot = {};
+      this.botEmotions = {};
+      this.lastBotLine = {};
+      this.lastBotChatterAt = 0;
+      this.focusedBot = 'maker';
       this.tapeItems = [];
       this.cooldownMs = DEFAULT_COOLDOWN_MS;
       this.cooldownUntil = 0;
@@ -495,10 +604,15 @@
 
       this.trashTimer = this.time.addEvent({
         delay: 11000, loop: true, callback: () => {
-          if (this.speech) return;
-          var recent = this.quoteHistory.slice(-20);
-          var falling = recent.length > 2 && recent[recent.length - 1].mid < recent[0].mid;
-          this.speechBubble(falling ? 'contrarian' : 'random', falling ? 'told you' : 'skill.');
+          if (this.speech || this.sessionOver) return;
+          var expressive = Object.keys(this.botEmotions).filter((name) => this.botEmotions[name] !== 'idle');
+          if (!expressive.length) return;
+          var name = Phaser.Utils.Array.GetRandom(expressive);
+          var kind = this.botEmotions[name] === 'happy' ? 'profit'
+            : this.botEmotions[name] === 'sad' ? 'loss'
+              : this.botEmotions[name] === 'worried' ? 'playerUp' : 'playerDown';
+          this.setBotEmotion(name, this.botEmotions[name], 0, true);
+          this.speechBubble(name, this.botReactionLine(name, kind));
         }
       });
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanup());
@@ -549,8 +663,18 @@
         var label = txt(this, x, 188, '---', 8, '#8996b8');
         return { bg: bg, label: label };
       });
-      txt(this, 850, 57, 'MARKOUT LEAGUE', 8, '#ffd166');
-      txt(this, 850, 70, 'the house (always wins)', 5, '#8996b8');
+      txt(this, 850, 56, 'SHIFT RIVALS', 8, '#ffd166');
+      txt(this, 850, 69, 'SAME SHIFT // AVG +30S BP', 5, '#8996b8');
+      txt(this, 757, 82, '# RIVAL      AVG BP  N', 5, '#8996b8', 0).setOrigin(0, 0.5);
+      this.rivalTexts = [0, 1, 2, 3, 4].map((i) =>
+        txt(this, 757, 97 + i * 17, '-- WAITING FOR +30S --', 5, '#8996b8', 0).setOrigin(0, 0.5)
+      );
+      this.rivalSummaryText = txt(this, 850, 181, 'YOU: FIRST RESULT AT +30S', 5, '#24d6df');
+      this.add.rectangle(850, 190, 184, 1, COLORS.purple, 0.85);
+      this.botInfoTitle = txt(this, 850, 199, '', 6, '#ffd166');
+      this.botInfoLine1 = txt(this, 850, 212, '', 5, '#f4f1de');
+      this.botInfoLine2 = txt(this, 850, 225, '', 5, '#8996b8');
+      this.botInfoHint = txt(this, 850, 239, 'HOVER / CLICK A BOT', 5, '#24d6df');
       this.offlineText = txt(this, 470, 261, 'WAITING FOR MARKET', 10, '#ef476f');
       this.offlineText.setAlpha(0.95);
       this.shiftBox = this.add.rectangle(672, 78, 116, 58, COLORS.black, 0.94)
@@ -572,19 +696,144 @@
         ['random', 856, 394, '#f43f9e']
       ];
       this.actors = {};
+      this.botPlates = {};
       defs.forEach((d, row) => {
-        var sprite = this.add.sprite(d[1], d[2], 'characters', row * 4).setScale(1.55).play('idle-' + d[0]);
+        var sprite = this.add.sprite(d[1], d[2], 'characters', row * 4).setScale(1.55)
+          .play('idle-' + d[0]).setInteractive({ useHandCursor: true });
         sprite.setDepth(6);
+        sprite.homeX = d[1];
+        sprite.homeY = d[2];
+        sprite.homeScale = 1.55;
+        sprite.emotionLockUntil = 0;
         this.actors[d[0]] = sprite;
+        this.botEmotions[d[0]] = 'idle';
         var plate = this.add.rectangle(d[1], d[2] + 47, 114, 19, COLORS.black, 0.88)
-          .setStrokeStyle(2, row % 2 ? COLORS.cyan : COLORS.magenta).setDepth(7);
+          .setStrokeStyle(2, row % 2 ? COLORS.cyan : COLORS.magenta).setDepth(7)
+          .setInteractive({ useHandCursor: true });
+        plate.baseStroke = row % 2 ? COLORS.cyan : COLORS.magenta;
+        this.botPlates[d[0]] = plate;
         txt(this, d[1], d[2] + 47, d[0].toUpperCase(), 7, d[3]).setDepth(8);
         plate.setAlpha(0.96);
+        var inspect = () => this.showBotInfo(d[0]);
+        sprite.on('pointerover', inspect).on('pointerdown', () => {
+          unlockAudio(this); this.sound.play('click'); inspect();
+        });
+        plate.on('pointerover', inspect).on('pointerdown', () => {
+          unlockAudio(this); this.sound.play('click'); inspect();
+        });
       });
       this.player = this.add.sprite(480, 421, 'characters', 16).setScale(1.65).play('idle-player').setDepth(6);
       this.add.rectangle(480, 448, 178, 21, COLORS.black, 0.9).setStrokeStyle(2, COLORS.gold).setDepth(7);
       txt(this, 480, 448, '@' + this.handle, 8, '#ffd166').setDepth(8);
       this.chips = this.add.sprite(141, 294, 'props', 20).setScale(1.1).setDepth(9);
+      this.showBotInfo('maker');
+    }
+
+    showBotInfo(name) {
+      var info = BOT_INFO[name];
+      if (!info) return;
+      this.focusedBot = name;
+      this.botInfoTitle.setText(info.title).setColor(info.color);
+      this.botInfoLine1.setText(info.line1);
+      this.botInfoLine2.setText(info.line2);
+      var live = this.rivals.find((row) => row.id === name);
+      var emotion = String(this.botEmotions[name] || 'idle').toUpperCase();
+      if (live && live.pnl_usd !== null && live.pnl_usd !== undefined) {
+        var pnl = Number(live.pnl_usd);
+        this.botInfoHint.setText('SHIFT ' + (pnl >= 0 ? '$+' : '$') + pnl.toFixed(2) + ' // ' + emotion)
+          .setColor(pnl >= 0 ? '#62e6a7' : '#ef476f');
+      } else {
+        this.botInfoHint.setText('WAITING FOR +30S RESULT').setColor('#24d6df');
+      }
+      Object.keys(this.botPlates || {}).forEach((bot) => {
+        var selected = bot === name;
+        this.botPlates[bot].setStrokeStyle(
+          selected ? 3 : 2, selected ? COLORS.gold : this.botPlates[bot].baseStroke
+        );
+      });
+    }
+
+    setBotEmotion(name, state, holdMs, replay) {
+      var actor = this.actors[name];
+      if (!actor || (state !== 'idle' && BOT_EMOTION_ROWS[name][state] === undefined)) return;
+      if (holdMs) actor.emotionLockUntil = Date.now() + holdMs;
+      if (this.botEmotions[name] === state && !replay) return;
+      this.tweens.killTweensOf(actor);
+      actor.setPosition(actor.homeX, actor.homeY).setScale(actor.homeScale).setAngle(0).setAlpha(1);
+      this.botEmotions[name] = state;
+      if (state === 'idle') {
+        actor.play('idle-' + name, true);
+        return;
+      }
+      actor.play('emotion-' + name + '-' + state, true);
+    }
+
+    botReactionLine(name, kind) {
+      var choices = BOT_REACTIONS[name][kind];
+      var key = name + ':' + kind;
+      var pick;
+      do { pick = Phaser.Utils.Array.GetRandom(choices); }
+      while (pick === this.lastBotLine[key] && choices.length > 1);
+      this.lastBotLine[key] = pick;
+      return pick;
+    }
+
+    standingEmotion(row, player) {
+      if (!row || row.avg_bps === null || row.avg_bps === undefined) return 'idle';
+      if (player && player.avg_bps !== null && player.avg_bps !== undefined) {
+        var gap = Number(row.avg_bps) - Number(player.avg_bps);
+        if (gap >= 1) return 'taunt';
+        if (gap <= -1) return 'worried';
+      }
+      var money = row.pnl_usd === null || row.pnl_usd === undefined
+        ? Number(row.avg_bps) : Number(row.pnl_usd);
+      if (money > 0.05) return 'happy';
+      if (money < -0.05) return 'sad';
+      return 'idle';
+    }
+
+    refreshBotEmotions(previous, suppressChatter) {
+      var now = Date.now();
+      var player = this.rivals.find((row) => row.id === 'you');
+      var changes = [];
+      NAMES.slice(0, 4).forEach((name) => {
+        var actor = this.actors[name];
+        var row = this.rivals.find((candidate) => candidate.id === name);
+        var old = previous[name];
+        var changed = old && row && old.pnl_usd !== null && old.pnl_usd !== undefined &&
+          row.pnl_usd !== null && row.pnl_usd !== undefined;
+        var delta = changed ? Number(row.pnl_usd) - Number(old.pnl_usd) : 0;
+        if (changed && Math.abs(delta) >= 0.05) {
+          this.setBotEmotion(name, delta > 0 ? 'happy' : 'sad', 3200, true);
+          changes.push({ name: name, delta: delta });
+        } else if (!actor.emotionLockUntil || actor.emotionLockUntil <= now) {
+          this.setBotEmotion(name, this.standingEmotion(row, player));
+        }
+      });
+      if (!suppressChatter && !this.speech && now - this.lastBotChatterAt >= 6500 && changes.length) {
+        changes.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+        var loudest = changes[0];
+        if (Math.abs(loudest.delta) >= 0.75) {
+          this.lastBotChatterAt = now;
+          this.speechBubble(
+            loudest.name,
+            this.botReactionLine(loudest.name, loudest.delta > 0 ? 'profit' : 'loss')
+          );
+        }
+      }
+    }
+
+    reactToPlayer(grade) {
+      var rankedBots = this.rivals.filter((row) =>
+        row.id !== 'you' && row.avg_bps !== null && row.avg_bps !== undefined
+      ).sort((a, b) => Number(a.rank || 99) - Number(b.rank || 99));
+      var name = grade === 'spread' ? 'maker'
+        : rankedBots.length ? rankedBots[0].id
+          : grade === 'informed' ? 'contrarian' : 'maker';
+      var playerUp = grade === 'informed';
+      this.setBotEmotion(name, playerUp ? 'worried' : 'taunt', 4300, true);
+      this.lastBotChatterAt = Date.now();
+      this.speechBubble(name, this.botReactionLine(name, playerUp ? 'playerUp' : 'playerDown'));
     }
 
     makePendingMeters() {
@@ -690,7 +939,8 @@
     connectStream() {
       var protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       var url = protocol + '//' + location.host + '/api/stream?symbol=' +
-        encodeURIComponent(this.symbol) + '&handle=' + encodeURIComponent(this.handle);
+        encodeURIComponent(this.symbol) + '&handle=' + encodeURIComponent(this.handle) +
+        '&since=' + encodeURIComponent(String(this.sessionStarted));
       this.socket = new WebSocket(url);
       this.socket.onopen = () => { this.connected = true; };
       this.socket.onmessage = (event) => {
@@ -699,7 +949,7 @@
         if (message.type === 'quote_history') this.onQuoteHistory(message.quotes || []);
         else if (message.type === 'quote') this.onQuote(message);
         else if (message.type === 'tape') this.onTape(message);
-        else if (message.type === 'leaderboard') this.onLeaderboard(message.rows || []);
+        else if (message.type === 'rivals') this.onRivals(message.rows || []);
         else if (message.type === 'settlement') this.onSettlement(message);
       };
       this.socket.onclose = () => {
@@ -1013,49 +1263,47 @@
       if (this.ticker.x + this.ticker.width < 0) this.ticker.x = W;
     }
 
-    onLeaderboard(rows) {
-      var visible = rows.slice(0, 7);
-      var keep = new Set();
-      visible.forEach((row, rank) => {
-        var key = row.name;
-        keep.add(key);
-        var y = 83 + rank * 21;
-        var entry = this.leaderObjects.get(key);
-        var maker = key === 'maker';
-        var line = String(rank + 1).padStart(2, '0') + ' ' +
-          (maker ? 'HOUSE*' : key.slice(0, 10).toUpperCase().padEnd(10, ' ')) +
-          ' ' + (Number(row.avg_bps) >= 0 ? '+' : '') + Number(row.avg_bps).toFixed(2);
-        if (!entry) {
-          var text = txt(this, 964, y, line, 6, maker ? '#ffd166' : '#f4f1de');
-          text.setOrigin(1, 0.5);
-          entry = { text: text, rank: rank };
-          this.leaderObjects.set(key, entry);
-          this.tweens.add({ targets: text, x: 942, duration: 260, ease: 'Back.Out' });
-        } else {
-          entry.text.setText(line);
-          this.tweens.killTweensOf(entry.text);
-          this.tweens.add({ targets: entry.text, y: y, duration: 320, ease: 'Sine.Out' });
-          entry.rank = rank;
+    onRivals(rows) {
+      var previous = this.rivalSnapshot;
+      this.rivals = rows.slice(0, 5);
+      this.rivalTexts.forEach((text, index) => {
+        var row = this.rivals[index];
+        if (!row) {
+          text.setText('-- WAITING FOR +30S --').setColor('#8996b8');
+          return;
         }
+        var name = row.id === 'you' ? 'YOU' : String(row.label || row.id).slice(0, 8);
+        var score = row.avg_bps === null || row.avg_bps === undefined
+          ? '--.--' : (Number(row.avg_bps) >= 0 ? '+' : '') + Number(row.avg_bps).toFixed(2);
+        var rank = row.rank === null || row.rank === undefined ? '--' : String(row.rank).padStart(2, '0');
+        var line = rank + ' ' + name.padEnd(8, ' ') + ' ' + score.padStart(6, ' ') + ' ' +
+          String(Number(row.trades) || 0).padStart(2, '0');
+        var color = row.id === 'you' ? '#24d6df' : row.id === 'maker' ? '#ffd166' : '#f4f1de';
+        text.setText(line).setColor(color);
       });
-      Array.from(this.leaderObjects.entries()).forEach(([key, entry]) => {
-        if (!keep.has(key)) {
-          this.leaderObjects.delete(key);
-          this.tweens.add({ targets: entry.text, x: 980, alpha: 0, duration: 180, onComplete: () => entry.text.destroy() });
-        }
-      });
-      var bots = new Set(['maker', 'momentum', 'contrarian', 'random']);
-      var players = rows.filter((row) => !bots.has(row.name));
-      if (players.length) {
-        var bottom = players[players.length - 1];
-        this.chumFish = this.chumFish || this.add.sprite(761, 232, 'props', 8).setScale(0.55);
-        this.chumFish.setVisible(true);
-        this.chumText = this.chumText || txt(this, 850, 232, '', 5, '#24d6df');
-        this.chumText.setText('CHUM OF THE DAY: ' + bottom.name.toUpperCase().slice(0, 11));
+
+      var player = this.rivals.find((row) => row.id === 'you');
+      var ranked = this.rivals.filter((row) => row.avg_bps !== null && row.avg_bps !== undefined);
+      if (!player || player.avg_bps === null || player.avg_bps === undefined) {
+        this.rivalSummaryText.setText('YOU: FIRST RESULT AT +30S').setColor('#24d6df');
+      } else if (ranked.length && ranked[0].id === 'you') {
+        var runnerUp = ranked[1];
+        var lead = runnerUp ? Number(player.avg_bps) - Number(runnerUp.avg_bps) : 0;
+        this.rivalSummaryText.setText('YOU LEAD BY ' + lead.toFixed(2) + ' BP').setColor('#62e6a7');
       } else {
-        if (this.chumFish) this.chumFish.setVisible(false);
-        if (this.chumText) this.chumText.setText('NO CHUM YET // 5 TRADES TO RANK');
+        var gap = ranked.length ? Number(ranked[0].avg_bps) - Number(player.avg_bps) : 0;
+        this.rivalSummaryText.setText(
+          'YOU #' + player.rank + ' // ' + gap.toFixed(2) + ' BP OFF LEAD'
+        ).setColor('#ffd166');
       }
+      var oldPlayer = previous.you;
+      var playerChanged = oldPlayer && player && oldPlayer.avg_bps !== null &&
+        oldPlayer.avg_bps !== undefined && player.avg_bps !== null && player.avg_bps !== undefined &&
+        Math.abs(Number(player.avg_bps) - Number(oldPlayer.avg_bps)) >= 0.01;
+      this.refreshBotEmotions(previous, playerChanged);
+      this.rivalSnapshot = {};
+      this.rivals.forEach((row) => { this.rivalSnapshot[row.id] = Object.assign({}, row); });
+      this.showBotInfo(this.focusedBot);
     }
 
     quoteFresh() {
@@ -1212,6 +1460,7 @@
 
     payoff(grade, bps) {
       this.taunt(grade);
+      this.reactToPlayer(grade);
       if (grade === 'informed') this.informedFx(bps);
       else if (grade === 'rekt') this.rektFx(bps);
       else this.spreadFx(bps);
@@ -1235,10 +1484,8 @@
           ease: 'Cubic.Out', onComplete: () => coin.destroy()
         });
       }
-      this.tweens.add({ targets: this.actors.momentum, scaleX: 2.0, scaleY: 2.0, y: '-=15', duration: 180, yoyo: true, repeat: 2 });
       var crack = this.add.sprite(135, 250, 'props', 17).setScale(2).setDepth(30);
       this.tweens.add({ targets: crack, alpha: 0, delay: 1400, duration: 500, onComplete: () => crack.destroy() });
-      this.speechBubble('momentum', 'A-WOOOO!');
     }
 
     rektFx() {
@@ -1256,9 +1503,7 @@
       this.tweens.add({ targets: fish, x: 150, y: 290, angle: 720, duration: 750, ease: 'Quad.InOut', onComplete: () => {
         this.tweens.add({ targets: [fish, plate], alpha: 0, delay: 900, duration: 400, onComplete: () => { fish.destroy(); plate.destroy(); } });
       } });
-      this.tweens.add({ targets: this.actors.maker, scaleX: 1.9, scaleY: 1.35, duration: 140, yoyo: true, repeat: 3 });
       this.tweens.add({ targets: this.chips, scaleX: this.chips.scaleX + 0.22, scaleY: this.chips.scaleY + 0.22, duration: 350, ease: 'Back.Out' });
-      this.speechBubble('maker', 'another satisfied customer');
       if (this.rektStreak >= 3) this.sharkFx();
     }
 
@@ -1266,7 +1511,6 @@
       this.sound.play('spread');
       var label = txt(this, 480, 205, 'SPREAD PAID', 23, '#ffd166').setDepth(60);
       this.tweens.add({ targets: label, y: 185, alpha: 0, duration: 1200, ease: 'Sine.Out', onComplete: () => label.destroy() });
-      this.speechBubble('maker', 'the toll clears');
     }
 
     sharkFx() {

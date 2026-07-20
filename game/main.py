@@ -9,7 +9,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -26,19 +26,21 @@ ROOT = Path(__file__).parent
 SYMBOLS = {"BTC-USD", "ETH-USD", "SOL-USD"}
 HANDLE_RE = re.compile(r"^[a-zA-Z0-9_]{2,12}$")
 TRADE_COOLDOWN_SECONDS = 5.0
+BOT_STRATEGIES = ("maker", "momentum", "contrarian", "random")
 MARKOUT = SIGNED_MARKOUT_BPS
+PNL_USD = f"({MARKOUT}) * t.amount * t.price / 10000"
 TOUCH_SQL = """SELECT timestamp, symbol, best_bid, best_ask
 FROM market_data LATEST ON timestamp PARTITION BY symbol"""
 QUOTE_HISTORY_SQL = """SELECT timestamp, best_bid, best_ask
 FROM market_data
 WHERE symbol = $1 AND timestamp > dateadd('s', -60, now())
 ORDER BY timestamp"""
-LEADER_SQL = f"""SELECT t.strategy name, count() trades,
- avg({MARKOUT}) avg_bps,
- sum(CASE t.side WHEN 'buy' THEN ((m.best_bid + m.best_ask) / 2 - t.price) * t.amount
-  WHEN 'sell' THEN (t.price - (m.best_bid + m.best_ask) / 2) * t.amount END) pnl_usd
+RIVALS_SQL = f"""SELECT t.strategy name, count() trades, avg({MARKOUT}) avg_bps,
+ sum({PNL_USD}) pnl_usd
 FROM fills t HORIZON JOIN market_data m ON (symbol) LIST (30s) AS h
-WHERE t.timestamp < dateadd('s', -30, now())
+WHERE t.symbol = $1 AND t.timestamp >= $2 AND t.timestamp < dateadd('s', -30, now())
+ AND (t.strategy = 'maker' OR t.strategy = 'momentum'
+  OR t.strategy = 'contrarian' OR t.strategy = 'random' OR t.strategy = $3)
 GROUP BY t.strategy ORDER BY avg_bps DESC"""
 SETTLE_SQL = f"""SELECT t.timestamp fill_ts, {MARKOUT} markout_bps
 FROM fills t HORIZON JOIN market_data m ON (symbol) LIST (30s) AS h
@@ -79,6 +81,19 @@ def _iso(value) -> str:
 
 def _grade(bps: float) -> str:
     return "informed" if bps >= 2 else "rekt" if bps <= -2 else "spread"
+
+
+def _session_start(milliseconds: int | None) -> datetime:
+    now = datetime.now(timezone.utc)
+    if milliseconds is None:
+        return now
+    try:
+        started = datetime.fromtimestamp(milliseconds / 1000, timezone.utc)
+    except (OverflowError, OSError, TypeError, ValueError) as error:
+        raise ValueError("invalid session start") from error
+    if started < now - timedelta(minutes=10) or started > now + timedelta(seconds=5):
+        raise ValueError("session start outside allowed window")
+    return started
 
 
 def _place_trade(db, trade: Trade) -> dict:
@@ -180,11 +195,45 @@ def _markout_curve(
     }
 
 
-def _leaderboard(db) -> list[dict]:
-    frame = _query(db, LEADER_SQL)
-    return [{"name": str(r.name).removeprefix("@"), "trades": int(r.trades),
-             "avg_bps": round(float(r.avg_bps), 2), "pnl_usd": round(float(r.pnl_usd), 2)}
-            for r in frame.itertuples(index=False) if int(r.trades) >= 5][:12]
+def _rivals(db, symbol: str, since: datetime, handle: str) -> list[dict]:
+    player_strategy = "@" + handle
+    frame = _query(db, RIVALS_SQL, [symbol, since, player_strategy])
+    observed = {
+        str(row.name): {
+            "trades": int(row.trades),
+            "avg_bps": round(float(row.avg_bps), 2),
+            "pnl_usd": round(float(row.pnl_usd), 2),
+        }
+        for row in frame.itertuples(index=False)
+    }
+    identities = [
+        *[(name, name, name.upper()) for name in BOT_STRATEGIES],
+        (player_strategy, "you", handle.upper()),
+    ]
+    rows = []
+    for strategy, rival_id, label in identities:
+        result = observed.get(strategy)
+        rows.append({
+            "id": rival_id,
+            "label": label,
+            "trades": result["trades"] if result else 0,
+            "avg_bps": result["avg_bps"] if result else None,
+            "pnl_usd": result["pnl_usd"] if result else None,
+        })
+    order = {name: index for index, name in enumerate((*BOT_STRATEGIES, "you"))}
+    rows.sort(key=lambda row: (
+        row["avg_bps"] is None,
+        -(row["avg_bps"] or 0),
+        order[row["id"]],
+    ))
+    rank = 0
+    for row in rows:
+        if row["avg_bps"] is not None:
+            rank += 1
+            row["rank"] = rank
+        else:
+            row["rank"] = None
+    return rows
 
 
 def _settlements(db, handle: str) -> list[dict]:
@@ -203,6 +252,7 @@ class PlayerSocket:
     ws: WebSocket
     symbol: str
     handle: str | None
+    since: datetime
     seen: set[str] = field(default_factory=set)
 
 
@@ -248,18 +298,26 @@ class MarketHub:
             if now < slow_at:
                 continue
             slow_at = now + 2
-            try:
-                rows = await anyio.to_thread.run_sync(_leaderboard, self.db)
-                await self.fanout({"type": "leaderboard", "rows": rows})
-                for handle in {c.handle for c in clients if c.handle}:
+            for client in clients:
+                if not client.handle:
+                    continue
+                try:
+                    rows = await anyio.to_thread.run_sync(
+                        _rivals, self.db, client.symbol, client.since, client.handle
+                    )
+                    await self.send(client, {"type": "rivals", "rows": rows})
+                except QuestDBError:
+                    continue
+            for handle in {c.handle for c in clients if c.handle}:
+                try:
                     settled = await anyio.to_thread.run_sync(_settlements, self.db, handle)
                     for client in [c for c in clients if c.handle == handle]:
                         for payload in settled:
                             key = payload["fill_ts"]
                             if key not in client.seen and await self.send(client, payload):
                                 client.seen.add(key)
-            except QuestDBError:
-                continue
+                except QuestDBError:
+                    continue
 
 
 @asynccontextmanager
@@ -337,8 +395,18 @@ async def markout_curve(
 
 
 @app.websocket("/api/stream")
-async def stream(ws: WebSocket, symbol: str = "BTC-USD", handle: str | None = None):
+async def stream(
+    ws: WebSocket,
+    symbol: str = "BTC-USD",
+    handle: str | None = None,
+    since: int | None = None,
+):
     if symbol not in SYMBOLS or (handle is not None and not HANDLE_RE.fullmatch(handle)):
+        await ws.close(code=1008)
+        return
+    try:
+        session_started = _session_start(since)
+    except ValueError:
         await ws.close(code=1008)
         return
     await ws.accept()
@@ -351,7 +419,7 @@ async def stream(ws: WebSocket, symbol: str = "BTC-USD", handle: str | None = No
             await ws.send_json({"type": "quote_history", "quotes": history})
     except WebSocketDisconnect:
         return
-    client = PlayerSocket(ws, symbol, handle)
+    client = PlayerSocket(ws, symbol, handle, session_started)
     ws.app.state.hub.clients.append(client)
     try:
         while True:

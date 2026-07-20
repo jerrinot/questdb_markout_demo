@@ -132,6 +132,33 @@ class GameBackendTests(unittest.TestCase):
         self.assertFalse(curve["settled"])
         self.assertEqual(curve["age_seconds"], 5.4)
 
+    def test_rivals_are_scoped_and_ranked_with_missing_bots_visible(self):
+        since = datetime(2026, 7, 20, 12, 0, tzinfo=timezone.utc)
+        db = FakeDB([pd.DataFrame([
+            {"name": "momentum", "trades": 4, "avg_bps": -1.25, "pnl_usd": -5.0},
+            {"name": "maker", "trades": 5, "avg_bps": 2.5, "pnl_usd": 12.5},
+            {"name": "@Ada", "trades": 2, "avg_bps": 0.75, "pnl_usd": 1.5},
+        ])])
+        rows = main._rivals(db, "BTC-USD", since, "Ada")
+        self.assertEqual(db.queries[0][1], ["BTC-USD", since, "@Ada"])
+        self.assertEqual([row["id"] for row in rows], [
+            "maker", "you", "momentum", "contrarian", "random",
+        ])
+        self.assertEqual([row["rank"] for row in rows], [1, 2, 3, None, None])
+        self.assertEqual(rows[1]["label"], "ADA")
+        self.assertEqual(rows[1]["avg_bps"], 0.75)
+        self.assertEqual(rows[0]["pnl_usd"], 12.5)
+        self.assertIsNone(rows[-1]["pnl_usd"])
+        self.assertEqual(rows[-1]["trades"], 0)
+
+    def test_session_start_rejects_stale_and_future_values(self):
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        self.assertLess(abs((datetime.now(timezone.utc) - main._session_start(now_ms)).total_seconds()), 1)
+        with self.assertRaises(ValueError):
+            main._session_start(now_ms - 11 * 60 * 1000)
+        with self.assertRaises(ValueError):
+            main._session_start(now_ms + 10 * 1000)
+
     def test_grade_boundaries_and_dollar_pnl(self):
         self.assertEqual(main._grade(2), "informed")
         self.assertEqual(main._grade(1.999), "spread")
